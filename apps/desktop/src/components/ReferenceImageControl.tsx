@@ -5,7 +5,6 @@ import { readImagePreviewQueued } from "../lib/preview-queue";
 import { routeBadgeLabel } from "../lib/routeResolution";
 import {
   inferReferenceRole,
-  proReferenceRolesForStudio,
   type ReferenceRole,
 } from "../lib/referenceRole";
 import {
@@ -68,7 +67,6 @@ export function ReferenceImageControl({
   compact = false,
 }: Props) {
   const [dragOver, setDragOver] = useState(false);
-  const [showRoles, setShowRoles] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const prompt = (settings.prompt ?? "").toLowerCase();
   const isImage1Mentioned = /(?:<image1>|<picture 1>|image[_ #]1|picture 1)/i.test(prompt);
@@ -100,15 +98,6 @@ export function ReferenceImageControl({
   const editStrengthDefault = defaultReferenceEditStrength(settings, modelFamily);
   const routeBadge = routeBadgeLabel(settings, studioMode, modelFamily);
   const activeReferenceRole = inferReferenceRole(settings, studioMode);
-  const proReferenceRoles = proReferenceRolesForStudio(studioMode);
-  const canShowProReferenceRoles =
-    !isQwen21 &&
-    !isMinimaxH3 &&
-    !simpleExperience &&
-    Boolean(attachedPath) &&
-    Boolean(onPatchSettings) &&
-    proReferenceRoles.length > 1;
-  const showProReferenceRoles = canShowProReferenceRoles && showRoles;
 
   const supportsMultiReferences =
     studioMode === "generate" || studioMode === "edit" || studioMode === "agent";
@@ -122,7 +111,7 @@ export function ReferenceImageControl({
   const referenceSlots = coerceReferenceSlots(settings, studioMode, maxSlots);
   const visibleReferenceCount = Math.max(referenceSlots.length, extraReferences.length + (attachedPath ? 1 : 0));
   const showTagActions =
-    ((isQwen21 && visibleReferenceCount > 1) || (isMinimaxH3 && visibleReferenceCount >= 1)) &&
+    (isQwen21 || (isMinimaxH3 && visibleReferenceCount >= 1)) &&
     Boolean(onPatchSettings);
   const insertImageTag = (index: number) => {
     if (!onPatchSettings) return;
@@ -301,22 +290,6 @@ export function ReferenceImageControl({
           </div>
           {attachedPath ? (
             <div className="flex items-center gap-1">
-              {canShowProReferenceRoles ? (
-                <button
-                  type="button"
-                  disabled={disabled}
-                  onClick={() => setShowRoles((value) => !value)}
-                  className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[10px] font-medium transition ${
-                    showRoles
-                      ? "border-df-blue/50 bg-df-blue/10 text-df-blue"
-                      : "border-dfui-border/60 bg-dfui-panel text-dfui-secondary hover:border-df-blue/40 hover:text-dfui-fg"
-                  } disabled:opacity-50`}
-                  title="Advanced: set a role per image (image prompt / restyle / structure) and weights"
-                >
-                  <SlidersHorizontal size={12} />
-                  Roles
-                </button>
-              ) : null}
               <button
                 type="button"
                 disabled={disabled}
@@ -330,39 +303,33 @@ export function ReferenceImageControl({
             </div>
           ) : null}
         </div>
-
-        {showProReferenceRoles ? (
-          <div
-            className={`grid gap-1 rounded-md border border-dfui-border/45 bg-dfui-bg/40 p-0.5 ${
-              proReferenceRoles.length >= 3
-                ? "grid-cols-3"
-                : proReferenceRoles.length > 1
-                  ? "grid-cols-2"
-                  : "grid-cols-1"
-            }`}
-          >
-            {proReferenceRoles.map((item) => {
-              const active = activeReferenceRole === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  disabled={disabled}
-                  onClick={() => applyReferenceRole(item.id)}
-                  title={item.label}
-                  className={`min-h-7 rounded px-1.5 text-[9px] font-medium transition ${
-                    active
-                      ? "bg-df-blue/20 text-df-blue"
-                      : "text-dfui-muted hover:bg-dfui-surface-hover hover:text-dfui-fg"
-                  }`}
-                >
-                  {item.short}
-                </button>
-              );
-            })}
-          </div>
-        ) : null}
       </div>
+
+      {attachedPath && (studioMode === "generate" || studioMode === "edit") && onPatchSettings && (
+        <div className="mx-2 mb-1 flex gap-1 rounded-lg border border-dfui-border/50 bg-dfui-bg/50 p-1" aria-label="How to use Image 1">
+          {([
+            ["image_prompt", "Reference", "Create a new image guided by this photo"],
+            ["restyle", "Variation", "Create a variation starting from this photo"],
+            ["source_edit", "Edit", "Change this photo while keeping its subject"],
+          ] as const).map(([role, label, title]) => (
+            <button
+              key={role}
+              type="button"
+              disabled={disabled}
+              onClick={() => applyReferenceRole(role)}
+              aria-pressed={activeReferenceRole === role || (role === "source_edit" && activeReferenceRole === "inpaint")}
+              title={title}
+              className={`min-h-8 flex-1 rounded-md px-1.5 text-[10px] font-semibold transition disabled:opacity-50 ${
+                activeReferenceRole === role || (role === "source_edit" && activeReferenceRole === "inpaint")
+                  ? "bg-df-blue/20 text-df-blue"
+                  : "text-dfui-secondary hover:bg-dfui-surface-hover hover:text-dfui-fg"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
 
       <div className={compact ? "px-2 pb-1" : "p-2.5"}>
         {attachedPath ? (
@@ -379,7 +346,7 @@ export function ReferenceImageControl({
                   IMG
                 </span>
               )}
-              {visibleReferenceCount > 1 ? (
+              {visibleReferenceCount > 1 || showTagActions ? (
                 <span className="absolute left-0 top-0 rounded-br bg-df-blue/80 px-1 text-[8px] font-bold text-white">
                   1
                 </span>
@@ -388,7 +355,7 @@ export function ReferenceImageControl({
             <div className="min-w-0 flex-1">
               <div className="flex min-w-0 items-start justify-between gap-2">
                 <div className="min-w-0">
-                  {(visibleReferenceCount > 1 || showTagActions) ? (
+                  {visibleReferenceCount > 1 || showTagActions ? (
                     <div className="flex items-center gap-1">
                       <p className="text-xs font-semibold text-df-blue/90">Image 1</p>
                       {showTagActions ? <button type="button" disabled={disabled} onClick={() => insertImageTag(0)} className="rounded border border-df-blue/30 px-1.5 py-0.5 font-mono text-[10px] text-df-blue hover:bg-df-blue/10 disabled:opacity-50" aria-label={`Insert ${formatRefTag(0)} into prompt`}>{formatRefTag(0)}</button> : null}
@@ -529,7 +496,7 @@ export function ReferenceImageControl({
           settings={settings}
           studioMode={studioMode}
           disabled={disabled}
-          showRoles={showRoles && !isQwen21 && !isMinimaxH3}
+          showRoles={false}
           onInsertTag={showTagActions ? insertImageTag : undefined}
           tagFormat={refTagFormat}
           maxSlots={maxSlots}

@@ -4,6 +4,10 @@ import subprocess
 import sys
 from typing import Any, Dict, List, Optional
 
+from _paths import bootstrap_paths
+
+bootstrap_paths()
+
 from _paths import BACKEND_ROOT, PROJECT_ROOT, PYTHON_EXE, extend_sys_path
 
 extend_sys_path()

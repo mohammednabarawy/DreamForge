@@ -72,6 +72,14 @@ def model_supports_edit(model: dict | None, model_family: str = "") -> bool:
             or model_supports_img2img_edit(model, model_family))
 
 
+def model_supports_instruction_edit(model: dict | None, model_family: str = "") -> bool:
+    """Instruction-native editors; ordinary img2img belongs to Variation."""
+    family = (model_family or (model or {}).get("family") or "").lower()
+    return (model_supports_qwen_edit(model, model_family)
+            or model_supports_kontext_edit(model, model_family)
+            or family == "krea2")
+
+
 _SDXL_TOOLBOX_NEEDLES = ("epicrealism", "juggernaut", "realvis", "dreamshaper", "sd_xl", "sdxl")
 
 _NON_SDXL_TOOLBOX_FAMILIES = frozenset(

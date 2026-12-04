@@ -40,6 +40,16 @@ def test_sdxl_inpaint_checkpoint_is_native_capable():
     assert inpaint_workflow_kind(model, "sdxl") == "native_inpaint"
 
 
+def test_qwen_mask_is_semantic_and_kontext_cannot_use_generic_inpaint():
+    qwen = {"family": "qwen_image_2.1"}
+    kontext = {"family": "flux_kontext"}
+    assert model_supports_inpaint(qwen, "qwen_image_2.1")
+    assert inpaint_workflow_kind(qwen, "qwen_image_2.1") == "qwen_semantic_mask"
+    assert not model_supports_inpaint(kontext, "flux_kontext")
+    assert model_supports_native_inpaint({"name": "sdxl-inpaint.safetensors"}, "unknown")
+    assert not model_supports_native_inpaint({"name": "controlnet-sdxl-inpaint.safetensors"}, "unknown")
+
+
 def test_pick_best_inpaint_model_prefers_flux_fill_fp8():
     gallery = [
         {

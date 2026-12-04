@@ -10,7 +10,7 @@ import { applyIdentityAtSubmit } from "./identityPreserve";
 import { resolveReferenceModelFamily } from "./multiImageCompose";
 import { applyExplicitReferenceRoleParams } from "./generateReferenceParams";
 import { applyReferencesAtSubmit } from "./referenceSlots";
-import { activeReferencePath, buildGenerateReferencePatch, imageTaskForRequest, isExplicitImageEditRequest } from "./referenceImage";
+import { activeReferencePath, buildGenerateReferencePatch, buildReferenceRolePatch, imageTaskForRequest, missingPromptImageNumber } from "./referenceImage";
 import { enforceCreativeTaskSettings, planStudioModeSwitch } from "./creativeTask";
 import { isEditCapableModel, sortGalleryForEditMode } from "./editModel";
 import { buildEasyCreateReferencePatch } from "./easyModeRouting";
@@ -79,9 +79,8 @@ describe("native editing without legacy identity controls", () => {
   it("routes an explicit source change to Qwen Edit without a mode switch", () => {
     const settings = { ...legacy, prompt: "Edit the reference photo: change his shirt", input_image: undefined,
       reference_image: "explicit.png" };
-    expect(isExplicitImageEditRequest(settings)).toBe(true);
-    expect(isExplicitImageEditRequest({ ...settings, prompt: "Put the people from <image1> and <image2> together" })).toBe(false);
     expect(imageTaskForRequest(settings)).toBe("edit");
+    expect(imageTaskForRequest({ ...settings, prompt: "Put the people from <image1> and <image2> together" })).toBe("edit");
     expect(activeReferencePath(settings, "edit")).toBe("explicit.png");
     const html = renderToStaticMarkup(createElement(PromptBar, {
       settings, studioMode: imageTaskForRequest(settings), referenceModelFamily: "qwen_image_2.1",
@@ -99,16 +98,25 @@ describe("native editing without legacy identity controls", () => {
     expect(plan.patch).toMatchObject({ input_image: "explicit.png", performance: "Quality", steps: 40,
       cfg_scale: 1, sampler: "euler", scheduler: "simple" });
   });
-  it("keeps reference-guided creation on the selected generator and masks on Qwen Edit", () => {
+  it("uses the image role and mask, never prompt wording, to route Create or Edit", () => {
     for (const model of ["ideogram4.safetensors", "sdxl.safetensors", "qwen_image_2.1.safetensors"]) {
-      const base = { ...legacy, model, prompt: "Create a studio portrait using <image1> and <image2>" };
+      const base = { ...legacy, model, reference_role: "image_prompt" as const,
+        prompt: "Create a studio portrait using <image1> and <image2>" };
       expect(imageTaskForRequest(base)).toBe("generate");
       expect(imageTaskForRequest({ ...base, prompt: "Make the people in <image1> and <image2> together in one photo" })).toBe("generate");
-      expect(imageTaskForRequest({ ...base, prompt: "Make the person in <image1> wear a blue shirt" })).toBe("edit");
-      expect(imageTaskForRequest({ ...base, prompt: "Put a hat on the person in <image1>" })).toBe("edit");
-      expect(imageTaskForRequest({ ...base, prompt: "Change <image1> to a blue shirt" })).toBe("edit");
+      expect(imageTaskForRequest({ ...base, prompt: "Change <image1> to a blue shirt" })).toBe("generate");
+      expect(imageTaskForRequest({ ...base, reference_role: "restyle" })).toBe("generate");
+      expect(imageTaskForRequest({ ...base, reference_role: "source_edit" })).toBe("edit");
       expect(imageTaskForRequest({ ...base, inpaint_mask_path: "mask.png" })).toBe("edit");
       expect(imageTaskForRequest({ ...base, input_image: undefined, reference_image: undefined, references: [] })).toBe("generate");
+    }
+    expect(missingPromptImageNumber({ ...legacy, prompt: "Use <image3>" })).toBe(3);
+    expect(missingPromptImageNumber({ ...legacy, prompt: "Use <image2>" })).toBeNull();
+    expect(imageTaskForRequest({ ...legacy, reference_role: undefined, workflow_mode: "edit" })).toBe("edit");
+    const outputFor = () => "output.png";
+    for (const [role, expected] of [["image_prompt", "generate"], ["restyle", "generate"], ["source_edit", "edit"]] as const) {
+      const patch = buildReferenceRolePatch(role, "source.png", outputFor, { modelFamily: "qwen_image_2.1" });
+      expect(imageTaskForRequest({ ...legacy, ...patch })).toBe(expected);
     }
     expect(sanitizeSettingsForStudioMode("edit", {
       ...legacy, workflow_mode: "generate", inpaint_mask_path: "mask.png",
@@ -124,8 +132,8 @@ describe("native editing without legacy identity controls", () => {
       onCancel: noop, onAttachReferenceImage: noop, onClearReferenceImage: noop,
       activeModelLabel: "Qwen Image 2.1",
     }));
-    expect(html).toContain("Requested 608×768 · 2 references · masked edit · transparent background requested");
-    expect(html).toContain("Edit image");
+    expect(html).toContain("Keeps source size · 2 references · masked edit · transparent background requested");
+    expect(html).toContain("Edit selected area");
     expect(html).not.toContain("Sharpen 2×");
     const tray = renderToStaticMarkup(createElement(ResultTray, {
       images: ["output.png"], activePath: "output.png",
@@ -206,11 +214,11 @@ describe("native editing without legacy identity controls", () => {
     for (const model of models.slice(1)) {
       const next = submit({ ...legacy, model: model.engine_name, reference_role: "image_prompt" }, "generate", model.family!);
       expect(next.model).toBe(model.engine_name);
-      expect(next.input_image).toBe(model.family === "qwen_image_2.1" ? undefined : "source.png");
+      expect(next.input_image).toBe(model.family === "qwen_image_2.1" ? "source.png" : undefined);
       expect(next.references?.map(slot => slot.path)).toEqual(["source.png", "subject.png"]);
       if (model.family === "qwen_image_2.1") {
-        expect(next.workflow_mode).toBe("generate");
-        expect(next.references?.map(slot => slot.role)).toEqual(["image_prompt", "image_prompt"]);
+        expect(next.workflow_mode).toBe("edit");
+        expect(next.references?.[0].role).toBe("image_prompt");
       }
     }
   });
@@ -230,6 +238,8 @@ describe("native editing without legacy identity controls", () => {
         isInpaint: false, routedModelLabel: "Qwen Image 2.1", showEditStrength: false, onChange: noop })));
     expect(html).not.toMatch(/Keep face \/ character|Verify likeness|Face guidance|Not a character|Face in this image|Similarity/);
     expect(html).toContain("Add image");
+    expect(html).toContain('aria-label="How to use Image 1"');
+    expect(html).toContain("Variation");
     expect(html).toContain("Image edit");
     expect(html).toContain("Preserve from the source");
   });

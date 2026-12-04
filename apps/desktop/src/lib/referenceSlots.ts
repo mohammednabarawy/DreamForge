@@ -1,5 +1,5 @@
 import type { ReferenceRole } from "./referenceRole";
-import { inferReferenceRole } from "./referenceRole";
+import { inferReferenceRole, isReferenceRole } from "./referenceRole";
 import type { GenerationSettings } from "./tauri-api";
 import type { StudioMode } from "./model-selection";
 
@@ -140,6 +140,9 @@ export function normalizeReferenceSettings(
 ): GenerationSettings {
   const slots = coerceReferenceSlots(settings, studioMode);
   if (!slots.length) return settings;
+  if (isReferenceRole(settings.reference_role) && slots[0].role !== settings.reference_role) {
+    slots[0] = { ...slots[0], role: settings.reference_role };
+  }
   return { ...settings, ...syncLegacyFromPrimarySlot(settings, slots) };
 }
 
@@ -312,14 +315,18 @@ export function applyReferencesAtSubmit(
 ): GenerationSettings {
   const normalized = normalizeReferenceSettings(settings, studioMode);
   const slots = coerceReferenceSlots(normalized, studioMode);
-  if (studioMode === "generate" && modelFamily === "qwen_image_2.1" && slots.length) {
+  if (studioMode === "generate" && modelFamily === "qwen_image_2.1" &&
+      (slots[0]?.role === "image_prompt" || slots[0]?.role === "restyle")) {
+    // Qwen's T2I graph has no image inputs. Reference-guided generation must
+    // use its multi-image edit encoder, even though the user stays in Create.
     return {
       ...normalized,
-      references: slots.map((slot) => ({ ...slot, role: "image_prompt" })),
-      reference_role: "image_prompt",
+      references: slots,
+      reference_role: slots[0].role,
       reference_image: slots[0].path,
-      input_image: undefined,
-      workflow_mode: "generate",
+      input_image: slots[0].path,
+      workflow_mode: "edit",
+      edit_type: "qwen_edit",
       cn_selection: "None",
       cn_type: "None",
     };

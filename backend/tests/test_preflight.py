@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import os
 import sys
+from types import SimpleNamespace
+from unittest.mock import Mock
 from pathlib import Path
 
 _BACKEND = Path(__file__).resolve().parents[1]
@@ -11,6 +13,47 @@ if str(_BACKEND) not in sys.path:
 
 import dreamforge_preflight as pf
 from dreamforge_preflight import run_preflight
+
+
+def _cache_recovery_setup(monkeypatch, *, running=True, queue=None):
+    client = Mock()
+    client.queue.return_value = queue or {}
+    manager = SimpleNamespace(is_running=lambda: running, base_url="http://local-test")
+    monkeypatch.setitem(sys.modules, "dreamforge_comfy_server", SimpleNamespace(get_default_comfy_server=lambda: manager))
+    monkeypatch.setitem(sys.modules, "dreamforge_comfy_client", SimpleNamespace(ComfyClient=lambda url: client))
+    monkeypatch.setattr(pf.time, "sleep", lambda seconds: None)
+    blocked = pf.PreflightResult()
+    blocked.errors.append({"code": "virtual_memory_low"})
+    return client, blocked
+
+
+def test_memory_preflight_reclaims_idle_owned_engine_cache(monkeypatch):
+    client, blocked = _cache_recovery_setup(monkeypatch)
+    ready = pf.PreflightResult()
+    check = Mock(side_effect=[blocked, blocked, ready])
+    monkeypatch.setattr(pf, "run_preflight", check)
+    assert pf.run_preflight_with_cache_recovery({}, job_id="next-job") is ready
+    client.free_memory.assert_called_once_with(unload_models=True, free_memory=True)
+    assert check.call_count == 3
+
+
+def test_memory_preflight_preserves_foreign_and_busy_engine(monkeypatch):
+    for running, queue in [(False, {}), (True, {"queue_running": [1]}), (True, {"queue_pending": [1]})]:
+        client, blocked = _cache_recovery_setup(monkeypatch, running=running, queue=queue)
+        monkeypatch.setattr(pf, "run_preflight", lambda *args, **kwargs: blocked)
+        assert pf.run_preflight_with_cache_recovery({}) is blocked
+        client.free_memory.assert_not_called()
+
+
+def test_cache_recovery_keeps_memory_guard_and_other_errors(monkeypatch):
+    client, blocked = _cache_recovery_setup(monkeypatch)
+    monkeypatch.setattr(pf, "run_preflight", lambda *args, **kwargs: blocked)
+    assert pf.run_preflight_with_cache_recovery({}) is blocked
+    assert client.free_memory.call_count == 1
+    client.reset_mock()
+    blocked.errors.append({"code": "model_not_found"})
+    assert pf.run_preflight_with_cache_recovery({}) is blocked
+    client.free_memory.assert_not_called()
 
 
 def _write_fake_safetensors(path: Path, header_len: int = 16) -> None:

@@ -5,8 +5,10 @@ import type { EditFamilyPlanState } from "./workflowPlanActions";
 import { isEditFamilyMode, type StudioMode } from "./model-selection";
 import { sanitizeSettingsForStudioMode } from "./routeResolution";
 import { vramProfileFromHardware } from "./vramProfiles";
-import { isEditCapableModel } from "./editModel";
+import { isInstructionEditModel } from "./editModel";
 import { isInpaintCapableModel } from "./inpaintModel";
+import { missingPromptImageNumber } from "./referenceImage";
+import { modelSupportsReferenceGuidance } from "./generateReferenceParams";
 
 export { isEditFamilyMode, vramProfileFromHardware };
 export type { EditFamilyPlanState };
@@ -75,13 +77,23 @@ export function computeGenerateReadiness(args: {
   const hasUpscaleImage = Boolean((args.settings.upscale_image ?? "").trim());
   const hasInpaintMask = Boolean((args.settings.inpaint_mask_path ?? "").trim());
   const modelItem = (args.modelGallery ?? []).find(item => item.engine_name === args.model);
+  if (studio === "generate" && args.settings.reference_role === "image_prompt" && modelItem &&
+      !modelSupportsReferenceGuidance(modelItem.family ?? "")) {
+    return {
+      ok: false,
+      reason: "Selected model cannot use reference images — choose Qwen Image 2.1 or select Variation",
+      missingCompanions: false,
+      companionBlockedOnly: false,
+    };
+  }
   if (studio === "edit" && modelItem &&
-      !(hasInpaintMask ? isInpaintCapableModel(modelItem) : isEditCapableModel(modelItem))) {
+      !["photo_restore", "portrait_master"].includes(args.settings.edit_task ?? "") &&
+      !(hasInpaintMask ? isInpaintCapableModel(modelItem) : isInstructionEditModel(modelItem))) {
     return {
       ok: false,
       reason: hasInpaintMask
         ? "Selected model does not support masked editing — choose a compatible model"
-        : "Selected model does not support editing — choose an edit-capable model",
+        : "Selected model cannot follow edit instructions — choose Qwen Image 2.1, Kontext, or Krea 2, or select Variation",
       missingCompanions: false,
       companionBlockedOnly: false,
     };
@@ -90,6 +102,15 @@ export function computeGenerateReadiness(args: {
     return {
       ok: false,
       reason: "Attach an image to edit (canvas output or reference)",
+      missingCompanions: false,
+      companionBlockedOnly: false,
+    };
+  }
+  const missingImageNumber = missingPromptImageNumber(args.settings);
+  if (missingImageNumber !== null) {
+    return {
+      ok: false,
+      reason: `Prompt names <image${missingImageNumber}>, but that image is not attached`,
       missingCompanions: false,
       companionBlockedOnly: false,
     };
@@ -117,7 +138,7 @@ export function computeGenerateReadiness(args: {
       companionBlockedOnly: false,
     };
   }
-  if (args.settings.edit_type === "inpaint" && hasEditImage && !hasInpaintMask) {
+  if ((args.settings.edit_type === "inpaint" || args.settings.reference_role === "inpaint") && hasEditImage && !hasInpaintMask) {
     if (studio === "edit") {
       return {
         ok: false,

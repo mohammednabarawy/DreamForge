@@ -49,7 +49,6 @@ FAMILY_CAPABILITIES: Dict[str, Set[str]] = {
     "flux_kontext": {
         ModelCapabilities.KONTEXT_EDIT,
         ModelCapabilities.IMAGE_TO_IMAGE,
-        ModelCapabilities.INPAINT,
     },
     "flux_fill": {
         ModelCapabilities.INPAINT,
@@ -60,11 +59,9 @@ FAMILY_CAPABILITIES: Dict[str, Set[str]] = {
         ModelCapabilities.TEXT_TO_IMAGE,
     },
     "qwen_image_edit": {
-        ModelCapabilities.TEXT_TO_IMAGE,
         ModelCapabilities.QWEN_SEMANTIC_EDIT,
         ModelCapabilities.KONTEXT_EDIT,
         ModelCapabilities.IMAGE_TO_IMAGE,
-        ModelCapabilities.INPAINT,
     },
     "qwen_image_2.1": {
         ModelCapabilities.TEXT_TO_IMAGE,
@@ -78,6 +75,22 @@ FAMILY_CAPABILITIES: Dict[str, Set[str]] = {
         ModelCapabilities.IMAGE_TO_IMAGE,
     },
     "hidream_o1": {
+        ModelCapabilities.TEXT_TO_IMAGE,
+        ModelCapabilities.IMAGE_TO_IMAGE,
+    },
+    "krea2": {
+        ModelCapabilities.TEXT_TO_IMAGE,
+        ModelCapabilities.IMAGE_TO_IMAGE,
+    },
+    "flux2": {
+        ModelCapabilities.TEXT_TO_IMAGE,
+        ModelCapabilities.IMAGE_TO_IMAGE,
+    },
+    "z_image": {
+        ModelCapabilities.TEXT_TO_IMAGE,
+        ModelCapabilities.IMAGE_TO_IMAGE,
+    },
+    "kandinsky5": {
         ModelCapabilities.TEXT_TO_IMAGE,
         ModelCapabilities.IMAGE_TO_IMAGE,
     },
@@ -162,13 +175,13 @@ def model_capabilities_for_model(
     if "qwen" in blob and ("edit" in blob or "2.1" in blob):
         caps.update(
             {
-                ModelCapabilities.TEXT_TO_IMAGE,
                 ModelCapabilities.QWEN_SEMANTIC_EDIT,
                 ModelCapabilities.KONTEXT_EDIT,
                 ModelCapabilities.IMAGE_TO_IMAGE,
-                ModelCapabilities.INPAINT,
             }
         )
+        if fam == "qwen_image_2.1" or "2.1" in blob or "2_1" in blob:
+            caps.update({ModelCapabilities.TEXT_TO_IMAGE, ModelCapabilities.INPAINT})
     return caps
 
 

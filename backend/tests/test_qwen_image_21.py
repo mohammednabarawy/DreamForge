@@ -168,11 +168,17 @@ def test_qwen_21_edit_size_and_transparency_contract(tmp_path):
     Image.new("RGB", (64, 64), "red").save(opaque)
     result = validate_image(str(opaque), 64, 64, require_transparency=True)
     assert result["ok"] is False
+    assert result["contract_ok"] is False
     assert "transparent_background_missing" in result["warnings"]
-    assert validate_image(str(opaque), 128, 64, strict_dimensions=True)["ok"] is False
+    wrong_size = validate_image(str(opaque), 128, 64, strict_dimensions=True)
+    assert wrong_size["ok"] is False
+    assert wrong_size["contract_ok"] is False
+    assert validate_image(str(opaque), 128, 64, strict_dimensions=False)["contract_ok"] is True
     alpha = tmp_path / "alpha.png"
     Image.new("RGBA", (64, 64), (255, 0, 0, 128)).save(alpha)
-    assert "transparent_background_missing" not in validate_image(str(alpha), require_transparency=True)["warnings"]
+    transparent = validate_image(str(alpha), require_transparency=True)
+    assert "transparent_background_missing" not in transparent["warnings"]
+    assert transparent["contract_ok"] is True
 
 
 def test_qwen_21_comfy_txt2img():

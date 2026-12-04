@@ -28,16 +28,18 @@ def model_supports_native_inpaint(model: dict | None, model_family: str = "") ->
     fam = (model_family or (model or {}).get("family") or "").lower()
     if fam in {"sdxl", "sd15", "sdxl_inpaint"}:
         return True
+    if fam not in {"", "unknown"}:
+        return False
     blob = _blob(model)
-    if "inpaint" in blob and "controlnet" not in blob and "control net" not in blob:
-        return True
-    if blob.endswith("512-inpainting-ema.safetensors") or "512-inpainting" in blob:
-        return True
-    caps = model_capabilities_for_model(model, model_family)
-    return ModelCapabilities.INPAINT in caps and ModelCapabilities.FLUX_FILL_INPAINT not in caps
+    return "controlnet" not in blob and ("inpaint" in blob or "in-painting" in blob) and any(hint in blob for hint in (
+        "sdxl", "sd_xl", "sd15", "sd1.5", "512-inpainting",
+    ))
 
 
 def model_supports_inpaint(model: dict | None, model_family: str = "") -> bool:
+    fam = (model_family or (model or {}).get("family") or "").lower()
+    if fam == "qwen_image_2.1":
+        return True  # semantic mask reference plus local composite, not a MASK socket
     return model_supports_flux_fill_inpaint(model, model_family) or model_supports_native_inpaint(
         model, model_family
     )
@@ -82,6 +84,8 @@ def pick_best_inpaint_model(gallery: list[Any]) -> str:
 
 
 def inpaint_workflow_kind(model: dict | None, model_family: str = "") -> str:
+    if (model_family or (model or {}).get("family") or "").lower() == "qwen_image_2.1":
+        return "qwen_semantic_mask"
     if model_supports_flux_fill_inpaint(model, model_family):
         return "flux_fill"
     if model_supports_native_inpaint(model, model_family):

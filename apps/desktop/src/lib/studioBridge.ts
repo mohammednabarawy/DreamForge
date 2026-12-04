@@ -2,6 +2,8 @@ import { invoke } from "@tauri-apps/api/core";
 import type { GenerationSettings, ModelDependencyItem, ModelGalleryItem } from "./tauri-api";
 
 export type StudioSettings = {
+  base_model?: string;
+  performance?: string;
   path_checkpoints?: string;
   path_loras?: string;
   path_outputs?: string;

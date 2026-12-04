@@ -399,6 +399,7 @@ def validate_image(
         "path": path,
         "exists": os.path.exists(path),
         "ok": False,
+        "contract_ok": False,
         "warnings": [],
     }
     if not result["exists"]:
@@ -433,6 +434,11 @@ def validate_image(
             result["warnings"].append("very_low_contrast")
         if check_fake_text:
             result["warnings"].extend(detect_possible_fake_text(path))
+        result["contract_ok"] = not any(
+            (strict_dimensions and w.startswith(("width_expected", "height_expected")))
+            or (require_transparency and w == "transparent_background_missing")
+            for w in result["warnings"]
+        )
         result["ok"] = not result["warnings"] or (not strict_dimensions and all(
             w.startswith(("width_expected", "height_expected")) for w in result["warnings"]
         ))

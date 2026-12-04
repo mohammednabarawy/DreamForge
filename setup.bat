@@ -17,6 +17,18 @@ if exist "python_embeded\python.exe" (
 
 set "SETUP_PY=scripts\setup_environment.py"
 
+if exist "python_embeded\python.exe" (
+  "python_embeded\python.exe" "%SETUP_PY%" %*
+  if errorlevel 1 exit /b 1
+  goto custom_nodes
+)
+
+if exist "venv\Scripts\python.exe" (
+  "venv\Scripts\python.exe" "%SETUP_PY%" %*
+  if errorlevel 1 exit /b 1
+  goto custom_nodes
+)
+
 where py >nul 2>&1
 if %ERRORLEVEL%==0 (
   py -3 "%SETUP_PY%" %*

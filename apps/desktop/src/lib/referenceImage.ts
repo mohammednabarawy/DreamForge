@@ -91,27 +91,36 @@ export function activeReferencePath(
   );
 }
 
-/** A source-image transformation belongs in Edit, not reference-guided Create. */
-export function isExplicitImageEditRequest(settings: GenerationSettings): boolean {
-  if (!activeReferencePath(settings, "generate")) return false;
-  const prompt = settings.prompt ?? "";
-  if (/^\s*(?:(?:please|can you)\s+)?(?:edit|modify|retouch|replace|change|remove|recolor|fix|erase|swap)\b/i.test(prompt)) return true;
-  // ponytail: Heuristic covers common source-directed requests; add semantic routing only if real prompts outgrow it.
-  const sourceDirected = /(?:<image1>|\bimage\s*1\b|\b(?:the|this|that)\s+(?:person|subject|photo|image|picture|face|background)\b)/i.test(prompt);
-  const composition = /\b(?:together|side by side|alongside|one (?:photo|picture|image|scene)|combine|compose|merge)\b/i.test(prompt);
-  return sourceDirected && !composition &&
-    /^\s*(?:(?:please|can you)\s+)?(?:make|put|place|turn)\b/i.test(prompt);
-}
-
-/** One workspace; the prompt and source decide which native graph runs. */
+/** The image role, never prompt wording, decides whether this is an edit. */
 export function imageTaskForRequest(settings: GenerationSettings): "generate" | "edit" {
   if (settings.inpaint_mask_path?.trim()) return "edit";
   if (!activeReferencePath(settings, "generate")) return "generate";
-  if (isExplicitImageEditRequest(settings)) return "edit";
-  if (settings.reference_role === "source_edit" &&
-      !/^\s*(?:create|generate|compose|combine)\b/i.test(settings.prompt ?? "") &&
-      !/\b(?:together|side by side|alongside|one (?:photo|picture|image|scene))\b/i.test(settings.prompt ?? "")) return "edit";
-  return "generate";
+  if (settings.reference_role) {
+    return settings.reference_role === "source_edit" || settings.reference_role === "inpaint"
+      ? "edit" : "generate";
+  }
+  // Saved recipes without a role still use their explicit legacy edit fields.
+  return settings.workflow_mode === "edit" ||
+    ["qwen_edit", "kontext", "inpaint"].includes(settings.edit_type ?? "")
+    ? "edit" : "generate";
+}
+
+/** Reject dangling image tokens rather than quietly ignoring an attached-image request. */
+export function missingPromptImageNumber(settings: GenerationSettings): number | null {
+  const primary = activeReferencePath(settings, "generate");
+  const slots = (settings.references ?? []).filter((item) => item.path?.trim());
+  const paths = new Set<string>();
+  if (primary) paths.add(primary.trim().toLowerCase());
+  for (const slot of slots) paths.add(slot.path.trim().toLowerCase());
+  for (const path of settings.reference_images ?? []) {
+    if (path.trim()) paths.add(path.trim().toLowerCase());
+  }
+  const count = paths.size;
+  for (const match of (settings.prompt ?? "").matchAll(/<image(\d+)>/gi)) {
+    const number = Number(match[1]);
+    if (!Number.isSafeInteger(number) || number < 1 || number > count) return number;
+  }
+  return null;
 }
 
 export function activeReferenceMode(

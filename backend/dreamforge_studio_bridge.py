@@ -112,6 +112,8 @@ def cmd_get_studio_settings(_params: dict) -> dict:
     return {
         "ok": True,
         "settings": {
+            "base_model": s.get("base_model", ""),
+            "performance": s.get("performance", "Quality"),
             "path_checkpoints": "\n".join(path_manager.paths.get("path_checkpoints", [])),
             "path_loras": "\n".join(path_manager.paths.get("path_loras", [])),
             "path_outputs": path_manager.paths.get("path_outputs", ""),
@@ -135,6 +137,8 @@ def cmd_save_studio_settings(params: dict) -> dict:
     s = settings.default_settings
 
     for key in (
+        "base_model",
+        "performance",
         "archive_folders",
         "path_checkpoints",
         "path_loras",

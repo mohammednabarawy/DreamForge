@@ -35,18 +35,17 @@ export function isFluxFillModel(item: ModelGalleryItem): boolean {
 
 export function isNativeInpaintModel(item: ModelGalleryItem): boolean {
   const family = (item.family ?? "").toLowerCase();
-  if (family === "flux_fill") return false;
   if (family === "sdxl" || family === "sd15" || family === "sdxl_inpaint") {
     return true;
   }
+  if (family && family !== "unknown") return false;
   const hay = modelHaystack(item);
-  if (hay.includes("controlnet") && hay.includes("inpaint")) return false;
-  return NATIVE_INPAINT_HINTS.some((needle) => hay.includes(needle));
+  return !hay.includes("controlnet") && NATIVE_INPAINT_HINTS.some((needle) => hay.includes(needle)) &&
+    ["sdxl", "sd_xl", "sd15", "sd1.5", "512-inpainting"].some((needle) => hay.includes(needle));
 }
 
 export function isInpaintCapableModel(item: ModelGalleryItem): boolean {
-  return isQwenEditModel(item) || isFluxFillModel(item) || isNativeInpaintModel(item) ||
-    (item.family ?? "").toLowerCase() === "flux_kontext";
+  return isQwenEditModel(item) || isFluxFillModel(item) || isNativeInpaintModel(item);
 }
 
 export function findInpaintCapableModels(gallery: ModelGalleryItem[]): ModelGalleryItem[] {
@@ -71,7 +70,7 @@ export function inpaintModelWarning(
 ): string | null {
   if (mode !== "inpaint") return null;
   if (isInpaintCapableModel(item)) return null;
-  return `"${modelBasename(item.caption)}" does not support masked editing. Choose Qwen Image 2.1, Flux Fill, Kontext, or an SDXL/SD1.5 model.`;
+  return `"${modelBasename(item.caption)}" does not support masked editing. Choose Qwen Image 2.1, Flux Fill, or an SDXL/SD1.5 model.`;
 }
 
 export function sortGalleryForInpaintMode(

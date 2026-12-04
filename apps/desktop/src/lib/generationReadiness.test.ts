@@ -15,18 +15,25 @@ const base = {
 } as const;
 
 describe("merged Edit mode", () => {
-  it("allows compatible selected editors and blocks incompatible masked edits without replacing the model", () => {
+  it("separates instruction editors, variations, and masked edits without replacing the model", () => {
     for (const family of ["krea2", "flux_kontext", "sdxl"]) {
       const model = `${family}.safetensors`;
       const settings = { model, input_image: "source.png", prompt: "Change the shirt" };
       const args = { ...base, model, studioMode: "edit" as const, settings,
         modelGallery: [{ family, engine_name: model }] as Parameters<typeof computeGenerateReadiness>[0]["modelGallery"] };
-      expect(computeGenerateReadiness(args).ok).toBe(true);
+      expect(computeGenerateReadiness(args).ok).toBe(family !== "sdxl");
       const masked = computeGenerateReadiness({ ...args, settings: { ...settings, inpaint_mask_path: "mask.png" } });
-      expect(masked.ok).toBe(family !== "krea2");
-      if (family === "krea2") expect(masked.reason).toContain("does not support masked editing");
+      expect(masked.ok).toBe(family === "sdxl");
+      if (family !== "sdxl") expect(masked.reason).toContain("does not support masked editing");
       expect(settings.model).toBe(model);
     }
+  });
+  it("keeps named SDXL restoration available without allowing generic instruction edits", () => {
+    const model = "sdxl.safetensors";
+    const modelGallery = [{ family: "sdxl", engine_name: model }] as Parameters<typeof computeGenerateReadiness>[0]["modelGallery"];
+    const settings = { model, input_image: "source.png", prompt: "Restore the photograph", edit_task: "photo_restore" as const };
+    expect(computeGenerateReadiness({ ...base, model, modelGallery, studioMode: "edit", settings }).ok).toBe(true);
+    expect(computeGenerateReadiness({ ...base, model, modelGallery, studioMode: "edit", settings: { ...settings, edit_task: "global_edit" as const } }).ok).toBe(false);
   });
   it("routes a prompt without references to text-to-image despite stale Edit controls", () => {
     const settings = {
@@ -46,6 +53,18 @@ describe("merged Edit mode", () => {
       cn_type: "None",
       workflow_mode: "generate",
     });
+  });
+
+  it("blocks unsupported reference guidance and dangling image tokens", () => {
+    const model = "krea2.safetensors";
+    const modelGallery = [{ family: "krea2", engine_name: model }] as Parameters<typeof computeGenerateReadiness>[0]["modelGallery"];
+    const settings = { model, prompt: "Use <image1>", reference_role: "image_prompt" as const,
+      reference_image: "source.png" };
+    const unsupported = computeGenerateReadiness({ ...base, model, modelGallery, studioMode: "generate", settings });
+    expect(unsupported.reason).toContain("cannot use reference images");
+    const dangling = computeGenerateReadiness({ ...base, model: base.model, studioMode: "generate",
+      settings: { ...settings, model: base.model, prompt: "Use <image2>" } });
+    expect(dangling.reason).toContain("<image2>");
   });
 
   it("requires a mask only when Edit is configured for inpainting", () => {

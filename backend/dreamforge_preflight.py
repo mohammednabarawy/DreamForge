@@ -14,6 +14,7 @@ from __future__ import annotations
 import os
 import shutil
 import sys
+import time
 from pathlib import Path
 from typing import Any, Iterable, Mapping
 
@@ -510,4 +511,33 @@ def run_preflight(
     for w in result.warnings:
         w["type"] = "warning"
 
+    return result
+
+
+def run_preflight_with_cache_recovery(model, *, job_id=None):
+    """Reclaim our idle engine cache before rejecting a subsequent model load."""
+    result = run_preflight(model, job_id=job_id)
+    if not result.errors or any(e.get("code") != "virtual_memory_low" for e in result.errors):
+        return result
+    try:
+        from dreamforge_comfy_server import get_default_comfy_server
+        from dreamforge_comfy_client import ComfyClient
+
+        server = get_default_comfy_server()
+        if not server.is_running():
+            return result
+        client = ComfyClient(server.base_url)
+        queue = client.queue()
+        if queue.get("queue_running") or queue.get("queue_pending"):
+            return result
+        client.free_memory(unload_models=True, free_memory=True)
+        # /free is asynchronous: let the idle worker release its graph cache.
+        for _ in range(10):
+            time.sleep(0.5)
+            result = run_preflight(model, job_id=job_id)
+            if not result.has_errors or any(e.get("code") != "virtual_memory_low" for e in result.errors):
+                break
+    except Exception:
+        # Recovery is optional; keep the normal preflight safety decision.
+        pass
     return result

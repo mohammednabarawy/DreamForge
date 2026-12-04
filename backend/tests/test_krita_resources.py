@@ -124,6 +124,23 @@ def test_stitch_and_composite_helpers():
     assert merged.getpixel((0, 0)) == (255, 0, 0)
 
 
+def test_masked_composite_keeps_unselected_rgba_pixels():
+    pytest = __import__("pytest")
+    Image = pytest.importorskip("PIL.Image")
+    from dreamforge_krita_resources import composite_inpaint_result, stitch_inpaint_crop
+
+    source = Image.new("RGBA", (4, 4), (10, 20, 30, 0))
+    source.putpixel((0, 0), (10, 20, 30, 120))
+    generated = Image.new("RGB", (4, 4), (255, 0, 0))
+    mask = Image.new("L", (4, 4), 0)
+    mask.putpixel((2, 2), 255)
+    result = composite_inpaint_result(source, generated, mask)
+    assert result.mode == "RGBA"
+    assert result.getpixel((0, 0)) == (10, 20, 30, 120)
+    assert result.getpixel((2, 2)) == (255, 0, 0, 255)
+    assert stitch_inpaint_crop(source, generated, (0, 0, 4, 4)).mode == "RGBA"
+
+
 def test_check_studio_upscale_requires_only_selected_upscaler(monkeypatch):
     monkeypatch.setattr(
         "dreamforge_krita_resources.companion_file_present",

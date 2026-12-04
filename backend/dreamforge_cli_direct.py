@@ -12,6 +12,10 @@ from typing import Any
 from PIL import Image
 
 
+from _paths import bootstrap_paths
+
+bootstrap_paths()
+
 from _paths import BACKEND_ROOT, COMFY_ROOT, PROJECT_ROOT, REPOS_ROOT, extend_sys_path
 
 extend_sys_path()

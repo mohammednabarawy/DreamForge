@@ -1,5 +1,5 @@
 @echo off
-setlocal
+rem Keep the compiler and SDK environment available to the calling build script.
 set "VSDEVCMD="
 
 for %%V in (

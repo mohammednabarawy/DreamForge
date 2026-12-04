@@ -62,6 +62,7 @@ if sys.platform != "win32":
 
 from dreamforge_errors import (
     disk_full,
+    error,
     from_exception,
     invalid_input_image,
     invalid_request,
@@ -71,7 +72,7 @@ from dreamforge_errors import (
     out_of_memory,
 )
 from dreamforge_upscale_defaults import upscale_field_defaults
-from dreamforge_preflight import run_preflight
+from dreamforge_preflight import run_preflight_with_cache_recovery as run_preflight
 from dreamforge_progress import (
     GEN_PREPARING,
     GEN_SAMPLING,
@@ -2221,6 +2222,15 @@ def run_generation(
             model_family=model_family,
             studio_mode=getattr(job, "studio_mode", None),
         )
+        if route.reference_role == "image_prompt" and model_family not in {
+            "qwen_image_2.1", "hidream_o1", "sdxl", "sd15"
+        }:
+            err = invalid_request(
+                "The selected model cannot use reference images. Choose Qwen Image 2.1 or a compatible model, or use Variation.",
+                job_id=job_id,
+            )
+            emit_event(stream_sink, err)
+            return {"status": "error", **err}
         explicit_input_path = getattr(job, "input_image", None)
         upscale_input_path = getattr(job, "upscale_image", None)
         cn_selection = route.cn_selection
@@ -2250,7 +2260,7 @@ def run_generation(
                 model_label = model.get("name") or model.get("engine_name") or model_family
                 err = invalid_request(
                     f"{model_label} does not support masked editing. "
-                    "Select Qwen Image 2.1, Flux Fill, Kontext, or an SDXL/SD1.5 model.",
+                    "Select Qwen Image 2.1, Flux Fill, or an SDXL/SD1.5 model.",
                     job_id=job_id,
                 )
                 emit_event(stream_sink, err)
@@ -2260,14 +2270,15 @@ def run_generation(
         input_path = route.input_path
         style = str(getattr(job, "style", "none") or "none").lower()
 
-        if input_path and route.plan_mode == "edit" and not is_inpaint_job:
-            from dreamforge_edit_routing import model_supports_edit
+        if (input_path and route.plan_mode == "edit" and not is_inpaint_job
+                and route.edit_task not in {"photo_restore", "portrait_master"}):
+            from dreamforge_edit_routing import model_supports_instruction_edit
 
-            if not model_supports_edit(model, model_family):
+            if not model_supports_instruction_edit(model, model_family):
                 from dreamforge_errors import invalid_request
 
                 err = invalid_request(
-                    "The selected model does not support image editing. Select an edit-capable model.",
+                    "The selected model cannot follow edit instructions. Select Qwen Image 2.1, Kontext, or Krea 2, or use Variation.",
                     job_id=job_id,
                 )
                 emit_event(stream_sink, err)
@@ -2836,7 +2847,9 @@ def run_generation(
 
                 main_path = resolve_image_path_or_raise(str(input_path))
                 mask_resolved = resolve_image_path_or_raise(str(mask_path))
-                main_img = Image.open(main_path).convert("RGB")
+                with Image.open(main_path) as source_image:
+                    keep_alpha = source_image.mode in {"RGBA", "LA"} or "transparency" in source_image.info
+                    main_img = source_image.convert("RGBA" if keep_alpha else "RGB")
                 main_size = main_img.size
                 hard_mask = bool(getattr(job, "inpaint_hard_mask", False))
                 mask_grow = int(inpaint_grow)
@@ -2844,7 +2857,10 @@ def run_generation(
                     mask_grow += int(grow_mask_by)
                 raw_mask = Image.open(mask_resolved).convert("L")
                 if raw_mask.size != main_size:
-                    raw_mask = raw_mask.resize(main_size, Image.Resampling.LANCZOS)
+                    raise ValueError(
+                        f"Mask is {raw_mask.width}×{raw_mask.height}, but the source is "
+                        f"{main_size[0]}×{main_size[1]}. Paint a mask on the current source image."
+                    )
                 from dreamforge_krita_resources import (
                     inpaint_mask_has_selection,
                     pil_png_bytes,
@@ -3196,10 +3212,12 @@ def run_generation(
                 src_w, src_h = Image.open(
                     resolve_image_path_or_raise(str(input_path))
                 ).size
-                settings["width"] = int(src_w)
-                settings["height"] = int(src_h)
-                job.width = int(src_w)
-                job.height = int(src_h)
+                if model_family == "qwen_image_2.1" and inpaint_crop_box:
+                    x0, y0, x1, y1 = inpaint_crop_box
+                    settings["width"], settings["height"] = x1 - x0, y1 - y0
+                else:
+                    settings["width"], settings["height"] = int(src_w), int(src_h)
+                job.width, job.height = settings["width"], settings["height"]
             except OSError:
                 pass
 
@@ -3609,12 +3627,13 @@ def run_generation(
             and inpaint_crop_box
             and inpaint_original_image is not None
         ):
+            composited_paths: list[str] = []
             try:
                 from dreamforge_krita_resources import stitch_inpaint_crop
 
-                composited_paths: list[str] = []
                 for saved in saved_paths:
-                    generated = Image.open(saved).convert("RGB")
+                    with Image.open(saved) as generated_file:
+                        generated = generated_file.copy()
                     stitched = stitch_inpaint_crop(
                         inpaint_original_image,
                         generated,
@@ -3632,33 +3651,36 @@ def run_generation(
                         merged.save(merged_path, format="PNG")
                     composited_paths.append(str(merged_path))
                 saved_paths = composited_paths
-            except OSError as exc:
-                emit_event(
-                    stream_sink,
-                    {
-                        "type": "warning",
-                        "message": (
-                            "Inpaint crop-and-stitch composite failed; returning raw Comfy output. "
-                            f"{exc}"
-                        ),
-                        "job_id": job_id,
-                    },
+            except (OSError, ValueError) as exc:
+                for staged in [*raw_staged_paths, *composited_paths]:
+                    try:
+                        Path(staged).unlink(missing_ok=True)
+                    except OSError:
+                        pass
+                err = error(
+                    "masked_composite_failed",
+                    f"Masked edit could not be safely composited: {exc}",
+                    recoverable=True,
+                    job_id=job_id,
                 )
+                emit_event(stream_sink, err)
+                return {"status": "error", **err}
         elif (
             cn_type == "inpaint"
             and input_path
             and inpaint_mask_img is not None
             and saved_paths
         ):
+            composited_paths = []
             try:
                 from dreamforge_paths import resolve_image_path_or_raise
 
-                original = Image.open(
-                    resolve_image_path_or_raise(str(input_path))
-                ).convert("RGB")
-                composited_paths: list[str] = []
+                with Image.open(resolve_image_path_or_raise(str(input_path))) as source_image:
+                    keep_alpha = source_image.mode in {"RGBA", "LA"} or "transparency" in source_image.info
+                    original = source_image.convert("RGBA" if keep_alpha else "RGB")
                 for saved in saved_paths:
-                    generated = Image.open(saved).convert("RGB")
+                    with Image.open(saved) as generated_file:
+                        generated = generated_file.copy()
                     merged = composite_inpaint_result(
                         original, generated, inpaint_mask_img
                     )
@@ -3669,18 +3691,20 @@ def run_generation(
                         merged.save(merged_path, format="PNG")
                     composited_paths.append(str(merged_path))
                 saved_paths = composited_paths
-            except OSError as exc:
-                emit_event(
-                    stream_sink,
-                    {
-                        "type": "warning",
-                        "message": (
-                            "Inpaint composite failed; returning raw Comfy output. "
-                            f"{exc}"
-                        ),
-                        "job_id": job_id,
-                    },
+            except (OSError, ValueError) as exc:
+                for staged in [*raw_staged_paths, *composited_paths]:
+                    try:
+                        Path(staged).unlink(missing_ok=True)
+                    except OSError:
+                        pass
+                err = error(
+                    "masked_composite_failed",
+                    f"Masked edit could not be safely composited: {exc}",
+                    recoverable=True,
+                    job_id=job_id,
                 )
+                emit_event(stream_sink, err)
+                return {"status": "error", **err}
 
         output_target = getattr(job, "output", None) or str(OUTPUTS_ROOT)
         images = _resolve_output_paths(saved_paths, output_target, consume=True)
@@ -3817,17 +3841,31 @@ def run_generation(
                 qwen_transparency_requested(user_instruction or prompt)
                 or str(getattr(job, "edit_task", "") or "").lower() == "remove_background"
             )
+            masked_size = inpaint_mask_img.size if is_inpaint_job and inpaint_mask_img is not None else None
+            expected_width, expected_height = masked_size or (settings["width"], settings["height"])
+            strict_output_contract = bool(masked_size) or qwen_21_output or route.plan_mode == "generate"
             validation = [
                 validate_image(
                     path,
-                    settings["width"],
-                    settings["height"],
+                    expected_width,
+                    expected_height,
                     check_fake_text=getattr(job, "check_fake_text", False),
-                    strict_dimensions=qwen_21_output,
+                    strict_dimensions=strict_output_contract,
                     require_transparency=requires_alpha,
                 )
                 for path in images
             ]
+            invalid_outputs = [item for item in validation if not item.get("contract_ok", False)]
+            if invalid_outputs:
+                err = error(
+                    "output_validation_failed",
+                    "The generated image did not match the requested size or transparency. The job was not marked successful.",
+                    details={"validation": invalid_outputs},
+                    recoverable=True,
+                    job_id=job_id,
+                )
+                emit_event(stream_sink, err)
+                return {"status": "error", **err}
 
         template_id = getattr(job, "template_id", None) or (
             (data or {}).get("template_id") if isinstance(data, dict) else None

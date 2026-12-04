@@ -350,7 +350,9 @@ def should_coerce_image_prompt_to_restyle(
     *,
     studio_mode: str | None = None,
 ) -> bool:
-    """True when IP-Adapter cannot run and a safe img2img fallback is allowed."""
+    """Only legacy inferred routes may fall back; explicit user intent must not."""
+    if _norm(getattr(job, "reference_role", None)) == "image_prompt":
+        return False
     role = _norm(route.reference_role)
     if role == "image_prompt":
         return True

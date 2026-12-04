@@ -78,11 +78,11 @@ def configure_embedded_pth(
     """Write ``python*._pth`` so embedded Python sees backend + ComfyUI."""
     install = (install_root or resolve_install_root()).resolve()
     backend = BACKEND_ROOT if BACKEND_ROOT.is_dir() else (install / "backend")
-    embed_parent = embed_dir.parent
 
     def _path_entry(target: Path) -> str:
         try:
-            return os.path.relpath(target.resolve(), embed_parent)
+            # CPython resolves ._pth entries relative to the file's directory.
+            return os.path.relpath(target.resolve(), embed_dir.resolve())
         except ValueError:
             return str(target.resolve())
 

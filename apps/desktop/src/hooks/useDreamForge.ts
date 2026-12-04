@@ -487,8 +487,8 @@ export function useDreamForge() {
     null,
   );
   const [appConfig, setAppConfig] = useState<DreamForgeAppConfig | null>(null);
-  const uiExperience: UiExperience = "pro";
-  const advancedMode = true;
+  const uiExperience: UiExperience = "simple";
+  const advancedMode = false;
   const [agentProviders, setAgentProviders] = useState<AgentProviderPreset[]>(
     [],
   );
@@ -1134,6 +1134,7 @@ export function useDreamForge() {
         },
       });
       setUiDefaults(defaults);
+      const startupPerformance = studioCatalogLoadedRef.current ? undefined : studio?.performance;
       let profileModel = "";
       setSettings((prev) => {
         const nextModel = resolveActiveModel(
@@ -1142,6 +1143,7 @@ export function useDreamForge() {
           prev.style,
           recipes,
           userPickedModelRef.current,
+          studio?.base_model,
         );
         profileModel = nextModel;
         if (!nextModel || nextModel === prev.model) return prev;
@@ -1149,7 +1151,7 @@ export function useDreamForge() {
       });
       if (profileModel) {
         const item = findGalleryModel(models, profileModel);
-        if (item) void applyModelProfile(item);
+        if (item) void applyModelProfile(item, startupPerformance);
       }
       if (studio) {
         setStudioSettings(studio);
@@ -1158,6 +1160,7 @@ export function useDreamForge() {
         );
         setSettings((prev) => ({
           ...prev,
+          ...(startupPerformance ? { performance: startupPerformance } : {}),
           clip_skip: studio.clip_skip ?? prev.clip_skip,
           auto_negative_prompt:
             studio.auto_negative_prompt ?? prev.auto_negative_prompt,
@@ -2565,7 +2568,10 @@ export function useDreamForge() {
         },
       );
       params = routed.params;
-      const routeWarning = routed.warning;
+      if (routed.warning) {
+        setStatus(routed.warning);
+        return false;
+      }
       params = applyVaryAmountAtSubmit(params);
       params = applyUpscalePresetAtSubmit(params);
       params = applyReferencesAtSubmit(params, studioMode, modelFamily);
@@ -2640,9 +2646,8 @@ export function useDreamForge() {
       setEngineState("generating");
       const mapped = meta?.mapped ? ` · ${meta.mapped}` : "";
       const hint = meta?.hint ? ` · ${meta.hint}` : "";
-      const routeHint = routeWarning ? `${routeWarning} · ` : "";
       setStatus(
-        `${routeHint}Generating with ${modelBasename(params.model ?? "model")}…${mapped}${hint}`,
+        `Generating with ${modelBasename(params.model ?? "model")}…${mapped}${hint}`,
       );
       setAgentPlan(null);
       setGenerationLog("");
@@ -3759,7 +3764,9 @@ export function useDreamForge() {
           settingsRef.current,
         );
         const resetPatch = buildClearReferenceImagePatch();
-        const krea2 = selectKrea2GalleryModel(modelGalleryAll);
+        const generateDefault =
+          findGalleryModel(modelGalleryAll, studioSettings?.base_model ?? "") ??
+          selectKrea2GalleryModel(modelGalleryAll);
         const hasIntentionalReference = Boolean(
           sanitized.input_image?.trim() ||
             sanitized.reference_image?.trim() ||
@@ -3777,15 +3784,15 @@ export function useDreamForge() {
               settingsRef.current.edit_type !== "auto" &&
               !hasIntentionalReference),
         );
-        if (krea2 && !hasIntentionalReference) {
+        if (generateDefault && !hasIntentionalReference) {
           patchSettings({
             ...resetPatch,
-            model: krea2.engine_name,
+            model: generateDefault.engine_name,
             aspect_ratio: "1024x1024",
             width: 1024,
             height: 1024,
           });
-          void applyModelProfile(krea2);
+          void applyModelProfile(generateDefault);
         } else if (hasIntentionalReference) {
           patchSettings(sanitized);
         } else if (hasStaleCarryover) {
@@ -3892,6 +3899,7 @@ export function useDreamForge() {
       refreshModelDependencies,
       saveAppConfigPatch,
       selected,
+      studioSettings?.base_model,
       vramGb,
     ],
   );

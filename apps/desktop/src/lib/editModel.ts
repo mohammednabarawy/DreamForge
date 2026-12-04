@@ -64,6 +64,13 @@ export function isEditCapableModel(item: ModelGalleryItem): boolean {
     (item.family ?? "").toLowerCase() === "qwen_image_edit";
 }
 
+/** Models with an instruction-edit graph, not merely an img2img variation path. */
+export function isInstructionEditModel(item: ModelGalleryItem): boolean {
+  const family = (item.family ?? "").toLowerCase();
+  return isQwenEditModel(item) || isFluxKontextEditModel(item) ||
+    family === "qwen_image_edit" || family === "krea2";
+}
+
 export function selectFluxKontextEditModel(gallery: ModelGalleryItem[]): string {
   for (const needle of FLUX_KONTEXT_NEEDLES) {
     const hit = gallery.find(

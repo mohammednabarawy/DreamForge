@@ -23,6 +23,7 @@ from dreamforge_workflow_routing import (
     checkpoint_is_flux_kontext,
     resolve_comfy_workflow_mode,
     resolve_input_routing,
+    should_coerce_image_prompt_to_restyle,
 )
 
 
@@ -50,6 +51,30 @@ ROUTE_MATRIX = [
         "family": "z_image",
         "input": None,
         "expected": "txt2img",
+    },
+    {
+        "id": "qwen21_text_to_image_without_reference",
+        "studio_mode": "generate",
+        "job": {"workflow_mode": "generate"},
+        "model": {"name": "qwen_image_2.1.safetensors"},
+        "family": "qwen_image_2.1",
+        "input": None,
+        "expected": "txt2img",
+    },
+    {
+        "id": "qwen21_generate_with_references_uses_image_encoder",
+        "studio_mode": "generate",
+        "job": {
+            "reference_role": "image_prompt",
+            "workflow_mode": "edit",
+            "edit_type": "qwen_edit",
+            "input_image": "/tmp/ref.png",
+            "reference_image": "/tmp/ref.png",
+        },
+        "model": {"name": "qwen_image_2.1.safetensors"},
+        "family": "qwen_image_2.1",
+        "input": "/tmp/ref.png",
+        "expected": "qwen_edit",
     },
     {
         "id": "generate_restyle_img2img",
@@ -221,6 +246,12 @@ def test_route_matrix_comfy_mode(case, monkeypatch):
         studio_mode=case["studio_mode"],
     )
     assert mode == case["expected"]
+
+
+def test_explicit_reference_guidance_does_not_silently_become_variation():
+    explicit = SimpleNamespace(reference_role="image_prompt", reference_image="/tmp/ref.png")
+    route = resolve_input_routing(explicit, model_family="sdxl", studio_mode="generate")
+    assert not should_coerce_image_prompt_to_restyle(route, explicit, studio_mode="generate")
 
 
 @pytest.mark.parametrize("mode,builder", sorted(COMFY_MODE_GRAPH_BUILDERS.items()))

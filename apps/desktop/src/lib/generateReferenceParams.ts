@@ -10,8 +10,13 @@ export type ReferenceRoleApplyResult = {
   warning?: string;
 };
 
-export const IMAGE_PROMPT_FALLBACK_WARNING =
-  "IP-Adapter assets missing — using restyle (img2img) instead";
+export const IMAGE_PROMPT_UNAVAILABLE_WARNING =
+  "Reference guidance needs IP-Adapter assets for this model. Install them, choose Qwen Image 2.1, or select Variation.";
+
+export function modelSupportsReferenceGuidance(modelFamily: string): boolean {
+  return ["qwen_image_2.1", "hidream_o1", "sdxl", "sd15"]
+    .includes(modelFamily.toLowerCase());
+}
 
 /** Models that use native reference conditioning instead of IP-Adapter (Generate). */
 export function modelUsesNativeImagePrompt(modelFamily: string): boolean {
@@ -52,6 +57,13 @@ export function applyExplicitReferenceRoleParams(
     return { params };
   }
 
+  if (role === "image_prompt" && !modelSupportsReferenceGuidance(modelFamily)) {
+    return {
+      params,
+      warning: "This model cannot use images as references. Choose Qwen Image 2.1 or a compatible model, or select Variation.",
+    };
+  }
+
   if (modelFamily === "qwen_image_2.1") {
     return { params };
   }
@@ -71,8 +83,8 @@ export function applyExplicitReferenceRoleParams(
   if (role === "image_prompt") {
     if (!ipReady && !modelUsesNativeImagePrompt(modelFamily)) {
       return {
-        params: buildRestyleSubmitParams(params, modelFamily, refPath),
-        warning: IMAGE_PROMPT_FALLBACK_WARNING,
+        params,
+        warning: IMAGE_PROMPT_UNAVAILABLE_WARNING,
       };
     }
     const referencePath = params.reference_image?.trim() || refPath;

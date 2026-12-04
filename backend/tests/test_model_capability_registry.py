@@ -12,6 +12,7 @@ def test_model_capabilities_recognize_edit_family_hints():
     )
     assert ModelCapabilities.QWEN_SEMANTIC_EDIT in qwen_caps
     assert ModelCapabilities.IMAGE_TO_IMAGE in qwen_caps
+    assert ModelCapabilities.INPAINT not in qwen_caps
 
     kontext_caps = model_capabilities_for_model(
         {"engine_name": "flux1-dev-kontext_fp8_scaled.safetensors"},
@@ -19,6 +20,7 @@ def test_model_capabilities_recognize_edit_family_hints():
     )
     assert ModelCapabilities.KONTEXT_EDIT in kontext_caps
     assert ModelCapabilities.IMAGE_TO_IMAGE in kontext_caps
+    assert ModelCapabilities.INPAINT not in kontext_caps
 
     fill_caps = model_capabilities_for_model(
         {"engine_name": "flux-fill-dev.safetensors"},
@@ -26,6 +28,8 @@ def test_model_capabilities_recognize_edit_family_hints():
     )
     assert ModelCapabilities.FLUX_FILL_INPAINT in fill_caps
     assert ModelCapabilities.INPAINT in fill_caps
+
+    assert ModelCapabilities.IMAGE_TO_IMAGE in model_capabilities_for_model({"family": "krea2"}, "krea2")
 
 
 def test_model_capability_explanation_for_inpaint_route():

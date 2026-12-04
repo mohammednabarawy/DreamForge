@@ -1,9 +1,18 @@
 @echo off
 setlocal
 cd /d "%~dp0"
+if /I not "%~1"=="--dev" if exist "apps\desktop\src-tauri\target\release\dreamforge.exe" (
+  call "%~dp0dreamforge-portable.bat"
+  exit /b
+)
+if /I "%~1"=="--dev" shift
 call "%~dp0scripts\dreamforge_env.bat" || exit /b 1
 call "%~dp0scripts\msvc_env.bat" || exit /b 1
-if exist "%USERPROFILE%\.cargo\bin\cargo.exe" (
+if exist "%~dp0.setup\cargo\bin\cargo.exe" (
+  set "CARGO_HOME=%~dp0.setup\cargo"
+  set "RUSTUP_HOME=%~dp0.setup\rustup"
+  set "PATH=%~dp0.setup\cargo\bin;%PATH%"
+) else if exist "%USERPROFILE%\.cargo\bin\cargo.exe" (
   set "PATH=%USERPROFILE%\.cargo\bin;%PATH%"
 ) else (
   echo ERROR: cargo not found. Install Rust from https://rustup.rs/

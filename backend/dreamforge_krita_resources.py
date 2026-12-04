@@ -866,8 +866,10 @@ def stitch_inpaint_crop(full_image, crop_image, box: tuple[int, int, int, int]):
     from PIL import Image
 
     x0, y0, x1, y1 = box
-    result = full_image.convert("RGB").copy()
-    patch = crop_image.convert("RGB")
+    keep_alpha = full_image.mode in {"RGBA", "LA"} or "transparency" in full_image.info
+    mode = "RGBA" if keep_alpha else "RGB"
+    result = full_image.convert(mode).copy()
+    patch = crop_image.convert(mode)
     target_size = (x1 - x0, y1 - y0)
     if patch.size != target_size:
         patch = patch.resize(target_size, Image.Resampling.LANCZOS)
@@ -957,7 +959,8 @@ def composite_inpaint_result(original, generated, mask_img):
         over = over.resize(base.size, Image.Resampling.LANCZOS)
     if mask.size != base.size:
         mask = mask.resize(base.size, Image.Resampling.LANCZOS)
-    return Image.composite(over, base, mask).convert("RGB")
+    composited = Image.composite(over, base, mask)
+    return composited if original.mode in {"RGBA", "LA"} or "transparency" in original.info else composited.convert("RGB")
 
 
 def measure_inpaint_outside_mask_leakage(

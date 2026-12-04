@@ -138,7 +138,11 @@ export function PromptBar({
     Math.max(1, Math.round(Number.isFinite(rawImageCount) ? rawImageCount : 1)),
   );
   const primaryActionLabel = studioMode === "edit"
-    ? "Edit image"
+    ? settings.inpaint_mask_path?.trim() ? "Edit selected area" : "Edit image"
+    : studioMode === "generate" && settings.reference_role === "restyle"
+      ? "Create variation"
+      : studioMode === "generate" && settings.reference_role === "image_prompt"
+        ? "Generate with references"
     : studioMode === "generate" && requestedImageCount > 1
       ? `Generate ${requestedImageCount}`
       : "Generate";
@@ -159,7 +163,8 @@ export function PromptBar({
     ? `${settings.width}×${settings.height}`
     : (settings.aspect_ratio ?? "auto").replace("x", "×");
   const requestSummary = [
-    `Requested ${requestedSize}`,
+    studioMode === "edit" && settings.inpaint_mask_path?.trim()
+      ? "Keeps source size" : `Requested ${requestedSize}`,
     `${referenceCount} reference${referenceCount === 1 ? "" : "s"}`,
     studioMode === "edit" && settings.inpaint_mask_path ? "masked edit" : null,
     /transparent\s+(?:background|png)|(?:background|png)\s+transparent/i.test(promptText)

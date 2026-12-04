@@ -13,7 +13,9 @@
 
 > **Beta (v0.2.0-beta)** — DreamForge is ready for **builders and contributors**: clone the repo, run `setup.bat` (Windows) or `./setup.sh` (macOS/Linux), add models under `models/`, then launch with `dreamforge.bat`. This is **not** yet a one-click public installer; release tags are source-based until automated desktop builds land ([#15](https://github.com/mohammednabarawy/DreamForge/issues/15)). See [Project status](#project-status) below.
 
-For a prepared Windows folder that should run without Node or Rust installed, build the desktop release with `cd apps\desktop && npm run tauri build -- --no-bundle`, then launch `dreamforge-portable.bat` from the repository root. The portable launcher keeps settings, outputs, and the ComfyUI runtime beside the app; set the model library in Settings to use a directory elsewhere.
+For a prepared Windows folder that should run without Node or Rust installed, build the desktop release with `cd apps\desktop && npm run tauri build -- --no-bundle`. Then `dreamforge.bat` automatically uses that release through the portable launcher. Use `dreamforge.bat --dev` to run development mode explicitly. The portable launcher keeps settings, outputs, and the ComfyUI runtime beside the app; set the model library in Settings to use a directory elsewhere. The studio restores the saved default model and performance preset at startup.
+
+When attaching an image, choose **Reference** for image-guided creation, **Variation** for img2img, or **Edit** for instruction-based changes. Unsupported reference/edit requests explain which model or companion assets are needed; they do not silently switch to Variation. Masked edits preserve the original image outside the mask, including its alpha channel.
 
 ## Image storage
 
@@ -69,7 +71,7 @@ Fork `main`, run `setup.bat` or `./setup.sh`, and send a PR — maintainers will
 
 ```
 DreamForge/
-├── dreamforge.bat                 # Launch Tauri desktop (dev)
+├── dreamforge.bat                 # Launch desktop release, or dev with --dev
 ├── dreamforge-cli.bat             # Headless generation CLI
 ├── dreamforge-mcp.bat             # MCP server for agents
 ├── setup.bat / setup.sh           # First-time install

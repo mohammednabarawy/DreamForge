@@ -149,12 +149,15 @@ export function resolveActiveModel(
   styleId: string | undefined,
   recipes: StyleRecipe[],
   userPicked: boolean,
+  preferredModel?: string,
 ): string {
   if (userPicked && current && findGalleryModel(gallery, current)) {
     return findGalleryModel(gallery, current)!.engine_name;
   }
   const fromRecipe = pickStyleModel(gallery, styleId, recipes);
   if (fromRecipe) return fromRecipe;
+  const preferred = preferredModel && findGalleryModel(gallery, preferredModel);
+  if (preferred) return preferred.engine_name;
   const generateModel = defaultGenerateEngineName(gallery);
   if (generateModel) return generateModel;
   if (current && findGalleryModel(gallery, current)) {

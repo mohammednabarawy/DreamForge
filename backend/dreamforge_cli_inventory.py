@@ -847,6 +847,12 @@ def check_model_dependencies(model, *, performance: str | None = None):
             return []
     missing = []
     reqs = list(MODEL_DEPENDENCIES.get(family, []))
+    if family == "krea2":
+        from dreamforge_krea2_profiles import preset_companion
+
+        companion = preset_companion(name, performance)
+        if companion:
+            reqs.append(companion)
     if (
         family == "qwen_image_edit"
         and qwen_lightning_lora_requested(performance)
@@ -862,7 +868,7 @@ def check_model_dependencies(model, *, performance: str | None = None):
         }:
             if qwen_specific_lightning_lora_present(req):
                 continue
-        elif companion_file_present(req):
+        elif companion_file_present(req, min_bytes=int(req.get("min_bytes") or 1024 * 1024)):
             continue
         path = _dependency_path(req["relative"])
         missing.append({**req, "expected_path": str(path)})

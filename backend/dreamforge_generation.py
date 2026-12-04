@@ -1874,6 +1874,9 @@ def run_generation(
         settings = dict(settings)
         settings["negative"] = negative
         settings["comfy_loras"] = prepared.get("comfy_loras") or []
+        from dreamforge_krea2_profiles import finalize_krea2_settings
+
+        settings = finalize_krea2_settings(settings, model, job, width=width, height=height)
         # --- Upgrade 6: Resolution Intent Preservation ---
         _input_path_for_check = getattr(job, "input_image", None)
         if _input_path_for_check:
@@ -2028,6 +2031,10 @@ def run_generation(
             )
             emit_event(stream_sink, err)
             return {"status": "error", **err}
+
+        # A companion may have become available after the compatibility scan.
+        # Reapply the preset so a fast job never samples without its adapter.
+        settings = finalize_krea2_settings(settings, model, job, width=width, height=height)
 
         # Preflight: cheap checks that prevent wasted boot/sample time.
         preflight = run_preflight(model, job_id=job_id)
@@ -4384,6 +4391,13 @@ def _apply_job_performance(settings: dict, job, model_family: str = "") -> dict:
     out = dict(settings)
     family_preset = out.get("performance_selection")
     requested = getattr(job, "performance", None)
+    from dreamforge_krea2_profiles import PRESETS, preset_sampling
+
+    if requested in PRESETS and model_family == "krea2":
+        sampling = preset_sampling(requested)
+        out.update(steps=sampling["custom_steps"], cfg=1.0, sampler_name="euler", scheduler="simple",
+                   clip_skip=1, performance_selection=requested)
+        return out
     perf = _coerce_performance_preset(
         requested if requested else None,
         family_preset if isinstance(family_preset, str) else None,

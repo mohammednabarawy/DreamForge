@@ -3,6 +3,7 @@ import { generationNeedsReferenceImage } from "./parseAgentPrompt";
 import type { ModelGalleryItem } from "./tauri-api";
 import type { EditFamilyPlanState } from "./workflowPlanActions";
 import { isEditFamilyMode, type StudioMode } from "./model-selection";
+import { krea2PresetIssue } from "./krea2Profiles";
 import { sanitizeSettingsForStudioMode } from "./routeResolution";
 import { vramProfileFromHardware } from "./vramProfiles";
 import { isInstructionEditModel } from "./editModel";
@@ -65,6 +66,10 @@ export function computeGenerateReadiness(args: {
     return { ok: false, reason: "Select a base model", missingCompanions: false, companionBlockedOnly: false };
   }
   const studioMissing = args.studioMissingAssetCount ?? 0;
+  const presetIssue = krea2PresetIssue(args.settings, studio);
+  if (presetIssue) {
+    return { ok: false, reason: presetIssue, missingCompanions: false, companionBlockedOnly: false };
+  }
   if (studioMissing > 0) {
     return {
       ok: false,

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import hashlib
 import shutil
 import urllib.request
 from pathlib import Path
@@ -163,7 +164,7 @@ TIER_B_MIN_BYTES = 500 * 1024 * 1024
 
 def companion_download_tier(entry: dict) -> str:
     """Classify companions: Tier A auto-downloads silently; Tier B needs approval."""
-    if entry.get("requires_hf_token"):
+    if entry.get("requires_hf_token") or entry.get("requires_approval"):
         return "B"
     if not entry.get("url"):
         return "B"
@@ -244,9 +245,10 @@ def _download_file(
     *,
     min_bytes: int = 1024 * 1024,
     progress: Callable[[str], None] | None = None,
+    sha256: str | None = None,
 ) -> Path:
     dest.parent.mkdir(parents=True, exist_ok=True)
-    if dest.is_file() and dest.stat().st_size >= min_bytes:
+    if dest.is_file() and dest.stat().st_size >= min_bytes and not sha256:
         return dest
 
     partial = dest.with_suffix(dest.suffix + ".partial")
@@ -257,6 +259,7 @@ def _download_file(
 
     request = urllib.request.Request(url, headers=headers)
     timeout_s = max(600, int(min_bytes / (512 * 1024)) + 120)
+    digest = hashlib.sha256() if sha256 else None
     with urllib.request.urlopen(request, timeout=timeout_s) as response:
         total = int(response.headers.get("Content-Length") or 0)
         downloaded = 0
@@ -267,6 +270,8 @@ def _download_file(
                 if not chunk:
                     break
                 fh.write(chunk)
+                if digest is not None:
+                    digest.update(chunk)
                 downloaded += len(chunk)
                 if progress and total > 0:
                     pct = min(100, int((downloaded * 100) / total))
@@ -284,6 +289,9 @@ def _download_file(
         raise OSError(
             f"Downloaded file too small ({size} bytes); expected at least {min_bytes}."
         )
+    if digest is not None and digest.hexdigest().lower() != sha256.lower():
+        partial.unlink(missing_ok=True)
+        raise OSError("Downloaded companion SHA-256 does not match its published checksum.")
     partial.replace(dest)
     return dest
 
@@ -322,6 +330,7 @@ def download_companion(entry: dict) -> dict:
         url,
         dest,
         min_bytes=int(enriched.get("min_bytes") or 1024 * 1024),
+        **({"sha256": enriched["sha256"]} if enriched.get("sha256") else {}),
     )
     return {"status": "downloaded", "path": str(path), "id": enriched.get("id")}
 

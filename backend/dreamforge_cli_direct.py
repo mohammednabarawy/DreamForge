@@ -698,6 +698,9 @@ def build_plan(base_args, data=None):
         str(model.get("family") or ""),
         performance=getattr(job, "performance", None),
     )
+    from dreamforge_krea2_profiles import finalize_krea2_settings
+
+    settings = finalize_krea2_settings(settings, model, job, width=width, height=height)
     input_path = getattr(job, "input_image", None) or getattr(job, "upscale_image", None)
     from dreamforge_cli_inventory import check_model_dependencies, model_fallback_actions, model_setup_warnings
     from dreamforge_model_registry import (

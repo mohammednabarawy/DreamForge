@@ -29,6 +29,7 @@ import {
 } from "../lib/generationTabVisibility";
 import { EditFamilySettingsPanel } from "./EditFamilySettingsPanel";
 import { QWEN_IMAGE21_PROFILES } from "../lib/qwenEditDefaults";
+import { isKrea2Turbo, KREA_PRESETS, KREA_RECOMMENDED, KREA_HIGH_RESOLUTION, krea2Performance, krea2PresetPatch, krea2AspectPatch } from "../lib/krea2Profiles";
 import { UltimateSDUpscalePanel } from "./UltimateSDUpscalePanel";
 import { AutoEnhancePanel } from "./AutoEnhancePanel";
 import type { EnhanceTarget } from "../lib/autoEnhance";
@@ -152,21 +153,22 @@ export function GenerationSettingsPanel({
   const [customSize, setCustomSize] = useState(false);
   const [lockAspect, setLockAspect] = useState(true);
 
-  const isKreaTurbo = !isQwenModel && /krea.?2.*turbo|turbo.*krea.?2/i.test(activeModelLabel);
+  const isKreaTurbo = !isQwenModel && isKrea2Turbo(settings.model || activeModelLabel);
   const defaultAspect = isKreaTurbo ? "1024x1024" : "768x768";
-  const performances = isQwenModel ? ["Speed", "Quality", CUSTOM_PERFORMANCE] : isKreaTurbo ? ["Lightning", CUSTOM_PERFORMANCE] : uiDefaults?.performances ?? [
+  const performances = isQwenModel ? ["Speed", "Quality", CUSTOM_PERFORMANCE] : isKreaTurbo ? [...Object.keys(KREA_PRESETS), CUSTOM_PERFORMANCE] : uiDefaults?.performances ?? [
     "Lightning",
     "Speed",
     "Quality",
     CUSTOM_PERFORMANCE,
   ];
-  const performance = isKreaTurbo && !isCustomPerformance(settings.performance)
-    ? "Lightning"
+  const performance = isKreaTurbo
+    ? krea2Performance(settings.performance)
     : isQwenModel && !["Speed", "Quality", CUSTOM_PERFORMANCE].includes(settings.performance ?? "")
     ? "Speed"
     : settings.performance ?? "Lightning";
   const customPerf = isCustomPerformance(performance);
-  const aspectGroups = useMemo(() => groupAspectPresets(aspectPresets), [aspectPresets]);
+  const aspectGroups = useMemo(() => groupAspectPresets(isKreaTurbo
+    ? aspectPresets.filter(p => p.split(/[x×]/).map(Number).every(n => n <= 2048)) : aspectPresets), [aspectPresets, isKreaTurbo]);
   const activeAspect = settings.width && settings.height
     ? `${settings.width}x${settings.height}`
     : settings.aspect_ratio ?? "768x768";
@@ -205,14 +207,14 @@ export function GenerationSettingsPanel({
     perfPreview =
       IDEOGRAM_PERFORMANCE_PREVIEW[performance] ?? IDEOGRAM_PERFORMANCE_PREVIEW.Speed;
   } else if (isKreaTurbo && !customPerf) {
-    perfPreview = { steps: 8, cfg: 1, sampler: "euler", scheduler: "simple" };
+    perfPreview = { steps: KREA_PRESETS[performance].steps, cfg: 1, sampler: "euler", scheduler: "simple" };
   }
   const seedRandom = studioSettings?.seed_random ?? true;
   const hasNegative = Boolean((settings.negative_prompt ?? "").trim());
   const perfHint = isQwenModel
     ? "Speed uses the 25-step ComfyUI template; Quality uses Qwen's 40-step reference. Both use CFG 1, Euler/Simple."
     : isKreaTurbo && !customPerf
-    ? "Krea 2 Turbo uses its distilled 8-step profile. Use Custom for manual sampling."
+    ? KREA_PRESETS[performance].hint
     : isIdeogramModel
     ? ideogramPerformanceHint(performance)
     : performanceHint(performance);
@@ -222,8 +224,8 @@ export function GenerationSettingsPanel({
   };
 
   const handlePerformanceChange = (perf: string) => {
-    if (isKreaTurbo && perf === "Lightning") {
-      onChange({ performance: perf, steps: 8, cfg_scale: 1, sampler: "euler", scheduler: "simple" });
+    if (isKreaTurbo) {
+      onChange(krea2PresetPatch(settings, perf));
       return;
     }
     if (isQwenModel && (perf === "Speed" || perf === "Quality")) {
@@ -282,16 +284,16 @@ export function GenerationSettingsPanel({
     localStorage.setItem(GENERATION_DENSITY_KEY, density);
   };
   const resetRunSettings = () => onChange({
-    performance: isQwenModel ? "Quality" : "Lightning",
-    aspect_ratio: "768x768",
+    performance: isQwenModel ? "Quality" : isKreaTurbo ? KREA_RECOMMENDED : "Lightning",
+    aspect_ratio: isKreaTurbo ? "1024x1024" : "768x768",
     width: undefined,
     height: undefined,
     image_number: 1,
     seed: -1,
-    steps: isQwenModel ? QWEN_IMAGE21_PROFILES.Quality.steps : 20,
-    cfg_scale: isQwenModel ? 1 : 3.5,
-    sampler: isQwenModel ? "euler" : undefined,
-    scheduler: isQwenModel ? "simple" : undefined,
+    steps: isQwenModel ? QWEN_IMAGE21_PROFILES.Quality.steps : isKreaTurbo ? 8 : 20,
+    cfg_scale: isQwenModel || isKreaTurbo ? 1 : 3.5,
+    sampler: isQwenModel || isKreaTurbo ? "euler" : undefined,
+    scheduler: isQwenModel || isKreaTurbo ? "simple" : undefined,
   });
 
   return (
@@ -353,8 +355,8 @@ export function GenerationSettingsPanel({
             : "Qwen Image 2.1 uses its recommended sampling by default"
         }
         defaultOpen
-        changed={performance !== (isQwenModel ? "Quality" : "Lightning") || activeAspect !== defaultAspect || (settings.image_number ?? 1) !== 1}
-        onReset={() => onChange({ performance: isQwenModel ? "Quality" : "Lightning", ...(isQwenModel ? QWEN_IMAGE21_PROFILES.Quality : isKreaTurbo ? { steps: 8, cfg_scale: 1, sampler: "euler", scheduler: "simple" } : {}), aspect_ratio: defaultAspect, width: undefined, height: undefined, image_number: 1 })}
+        changed={performance !== (isQwenModel ? "Quality" : isKreaTurbo ? KREA_RECOMMENDED : "Lightning") || activeAspect !== defaultAspect || (settings.image_number ?? 1) !== 1}
+        onReset={() => onChange({ performance: isQwenModel ? "Quality" : "Lightning", ...(isQwenModel ? QWEN_IMAGE21_PROFILES.Quality : isKreaTurbo ? krea2PresetPatch(settings, KREA_RECOMMENDED) : {}), aspect_ratio: defaultAspect, width: undefined, height: undefined, image_number: 1 })}
       >
         {tabCtx.isModernModel ? <p className="rounded-md border border-df-blue/20 bg-df-blue/5 px-2 py-1.5 text-[9px] leading-snug text-dfui-tertiary">{activeModelFamily || activeModelLabel} uses modern guidance; unsupported negative-prompt and CLIP-skip controls are hidden.</p> : null}
         {MODE_AUTO_SUMMARY[studioMode] && (
@@ -373,7 +375,7 @@ export function GenerationSettingsPanel({
           >
             {performances.map((p) => (
               <option key={p} value={p}>
-                {p}
+                {isKreaTurbo ? KREA_PRESETS[p]?.label ?? p : p}
               </option>
             ))}
           </select>
@@ -398,6 +400,7 @@ export function GenerationSettingsPanel({
           <>
             <FieldLabel hint={activeModelFamily === "qwen_image_2.1"
               ? "Create uses this canvas size (up to 2048×2048 on 16 GB VRAM); Edit normally keeps the source canvas."
+              : isKreaTurbo ? "Krea 2 Turbo supports 1K–2K. High Resolution sets the long edge to 2048px."
               : "SDXL-trained sizes through 1344px; HiDream-O1 Dev supports up to 2048×2048."}>
               Aspect ratio
             </FieldLabel>
@@ -421,7 +424,7 @@ export function GenerationSettingsPanel({
                           data-active={activeAspect === label}
                           onClick={() => {
                             const [width, height] = label.split("x").map(Number);
-                            onChange({ aspect_ratio: label, width, height });
+                            onChange(isKreaTurbo ? krea2AspectPatch(settings, label) : { aspect_ratio: label, width, height });
                           }}
                           className={`rounded-md border px-2 py-1 font-mono text-[10px] transition ${ASPECT_GROUP_ACCENT[group]}`}
                         >
@@ -449,16 +452,16 @@ export function GenerationSettingsPanel({
                   <div className="grid grid-cols-2 gap-2">
                     <label className="text-[9px] text-dfui-muted">Width
                       <input type="number" min={256} max={4096} step={64} value={currentWidth} onChange={(event) => {
-                        const width = boundedNumber(event.target.value, 256, 4096, currentWidth);
-                        const height = lockAspect ? Math.max(256, Math.round((width * currentHeight / currentWidth) / 64) * 64) : currentHeight;
-                        onChange({ width, height, aspect_ratio: `${width}x${height}` });
+                        const width = boundedNumber(event.target.value, 256, isKreaTurbo ? 2048 : 4096, currentWidth);
+                        const height = lockAspect ? Math.min(isKreaTurbo ? 2048 : Infinity, Math.max(256, Math.round((width * currentHeight / currentWidth) / 64) * 64)) : currentHeight;
+                        onChange({ width, height, aspect_ratio: `${width}x${height}`, ...(isKreaTurbo && performance === KREA_HIGH_RESOLUTION ? { performance: KREA_RECOMMENDED } : {}) });
                       }} className="df-input mt-1 w-full px-2 py-1 font-mono text-[10px]" />
                     </label>
                     <label className="text-[9px] text-dfui-muted">Height
                       <input type="number" min={256} max={4096} step={64} value={currentHeight} onChange={(event) => {
-                        const height = boundedNumber(event.target.value, 256, 4096, currentHeight);
-                        const width = lockAspect ? Math.max(256, Math.round((height * currentWidth / currentHeight) / 64) * 64) : currentWidth;
-                        onChange({ width, height, aspect_ratio: `${width}x${height}` });
+                        const height = boundedNumber(event.target.value, 256, isKreaTurbo ? 2048 : 4096, currentHeight);
+                        const width = lockAspect ? Math.min(isKreaTurbo ? 2048 : Infinity, Math.max(256, Math.round((height * currentWidth / currentHeight) / 64) * 64)) : currentWidth;
+                        onChange({ width, height, aspect_ratio: `${width}x${height}`, ...(isKreaTurbo && performance === KREA_HIGH_RESOLUTION ? { performance: KREA_RECOMMENDED } : {}) });
                       }} className="df-input mt-1 w-full px-2 py-1 font-mono text-[10px]" />
                     </label>
                   </div>

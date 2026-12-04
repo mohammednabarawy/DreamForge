@@ -164,6 +164,10 @@ def _resolve_hidream_cfg(
 def performance_preset_name(model_name: str, family: str) -> str:
     """Return the unified UI performance name for a model family."""
     name = (model_name or "").lower()
+    if family == "krea2" and "turbo" in name:
+        from dreamforge_krea2_profiles import RECOMMENDED
+
+        return RECOMMENDED
     if family in ("hidream", "hidream_o1") and "full" in name and "dev" not in name:
         return "Quality"
     if family in ("hidream", "hidream_o1") and hidream_is_fast_variant(model_name):
@@ -309,6 +313,10 @@ def family_performance_settings(
     performance: str = DEFAULT_UI_PERFORMANCE,
 ) -> dict:
     """Resolve unified UI profiles into model-family sampling settings."""
+    if family == "krea2" and "turbo" in model_name.lower():
+        from dreamforge_krea2_profiles import preset_sampling
+
+        return preset_sampling(performance)
     perf = performance if performance in UNIFIED_PERFORMANCES else DEFAULT_UI_PERFORMANCE
     name = (model_name or "").lower()
     fast_hidream = hidream_is_fast_variant(model_name)
@@ -422,6 +430,11 @@ def resolve_ui_profile(
     """Resolve recommended UI values when the user selects a model in the gallery."""
     family = infer_model_family(Path(model_name).name)
     perf = performance_preset_name(model_name, family)
+    if family == "krea2" and "turbo" in model_name.lower():
+        from dreamforge_krea2_profiles import PRESETS
+
+        if current_performance in PRESETS:
+            perf = current_performance
     apply = should_apply_family_defaults(
         family, current_performance, lock_enabled, preset_active, model_name
     )
@@ -694,7 +707,7 @@ def auto_generation_settings(
                         width=width,
                         height=height,
                     )
-                elif family == "qwen_image_2.1":
+                elif family == "qwen_image_2.1" or (family == "krea2" and "turbo" in model_name.lower()):
                     width, height = min(width, 2048), min(height, 2048)
                 else:
                     width, height = min(width, 1344), min(height, 1344)

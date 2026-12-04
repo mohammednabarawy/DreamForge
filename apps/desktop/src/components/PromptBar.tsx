@@ -2,6 +2,7 @@ import { AtSign, Brain, Download, Focus, LayoutGrid, Maximize2, Minimize2, Play,
 import { useEffect, useMemo, useState } from "react";
 import { motion } from "framer-motion";
 import type { GenerationSettings } from "../lib/tauri-api";
+import { isKrea2Turbo, KREA_RECOMMENDED, KREA_HIGH_RESOLUTION, krea2Performance, krea2PresetPatch, krea2AspectPatch } from "../lib/krea2Profiles";
 import type { StudioMode } from "../lib/model-selection";
 import { easyRouteSummary } from "../lib/easyModeRouting";
 import {
@@ -388,19 +389,19 @@ export function PromptBar({
       </motion.div>
       {simpleExperience && studioMode === "generate" && !isAgentMode && (
         <div className="mb-1.5 flex flex-wrap items-center gap-1">
-          {(["Speed", "Quality"] as const).map((perf) => (
+          {(isKrea2Turbo(settings.model || activeModelLabel) ? [KREA_RECOMMENDED, KREA_HIGH_RESOLUTION] : ["Speed", "Quality"]).map((perf) => (
             <button
               key={perf}
               type="button"
               disabled={generating}
-              onClick={() => onChange({ performance: perf })}
+              onClick={() => onChange(isKrea2Turbo(settings.model || activeModelLabel) ? krea2PresetPatch(settings, perf) : { performance: perf })}
               className={`rounded-md border px-2 py-0.5 text-[10px] transition ${
-                (settings.performance ?? "Speed") === perf
+                (isKrea2Turbo(settings.model || activeModelLabel) ? krea2Performance(settings.performance) : settings.performance ?? "Speed") === perf
                   ? "border-df-blue/50 bg-df-blue/10 text-df-blue"
                   : "border-dfui-border/45 text-dfui-muted hover:border-df-blue/30 hover:text-dfui-fg"
               }`}
             >
-              {perf}
+              {perf === KREA_RECOMMENDED ? "Turbo" : perf === KREA_HIGH_RESOLUTION ? "High Res" : perf}
             </button>
           ))}
           <span className="mx-0.5 text-dfui-border">|</span>
@@ -409,7 +410,7 @@ export function PromptBar({
               key={ratio}
               type="button"
               disabled={generating}
-              onClick={() => onChange({ aspect_ratio: ratio })}
+              onClick={() => onChange(isKrea2Turbo(settings.model || activeModelLabel) ? krea2AspectPatch(settings, ratio) : { aspect_ratio: ratio, width: undefined, height: undefined })}
               className={`rounded-md border px-2 py-0.5 font-mono text-[10px] transition ${
                 (settings.aspect_ratio ?? "").replace("×", "x") === ratio
                   ? "border-df-blue/50 bg-df-blue/10 text-df-blue"
